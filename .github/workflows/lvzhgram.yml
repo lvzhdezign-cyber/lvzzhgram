@@ -1,0 +1,48 @@
+name: Build lvzhgram
+on:
+  workflow_dispatch:
+jobs:
+  build:
+    runs-on: macos-15
+    timeout-minutes: 360
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+
+      - name: Prepare config
+        env:
+          API_ID: ${{ secrets.API_ID }}
+          API_HASH: ${{ secrets.API_HASH }}
+        run: |
+          python3 - <<'PY'
+          import json, os
+          src = 'build-system/template_minimal_development_configuration.json'
+          c = json.load(open(src))
+          c['bundle_id'] = 'com.lvzh.lvzhgram'
+          c['api_id'] = os.environ['API_ID']
+          c['api_hash'] = os.environ['API_HASH']
+          c['team_id'] = 'ABCDE12345'
+          json.dump(c, open('build-system/lvzhgram.json', 'w'), indent=2)
+          PY
+
+      - name: Build IPA
+        run: |
+          python3 build-system/Make/ImportCertificates.py --path build-system/fake-codesigning/certs
+          python3 -u build-system/Make/Make.py \
+            --overrideXcodeVersion \
+            --cacheDir="$HOME/telegram-bazel-cache" \
+            build \
+            --configurationPath=build-system/lvzhgram.json \
+            --codesigningInformationPath=build-system/fake-codesigning \
+            --buildNumber=1 \
+            --configuration=release_arm64
+          mkdir -p out
+          for f in bazel-out/applebin_ios-ios_arm*-opt-ST-*/bin/Telegram/Telegram.ipa; do
+            cp "$f" out/lvzhgram.ipa
+          done
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: lvzhgram-ipa
+          path: out/lvzhgram.ipa
